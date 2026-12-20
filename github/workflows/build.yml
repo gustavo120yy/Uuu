@@ -1,0 +1,43 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Localizar projeto (descompacta gtasa-editor.zip se foi enviado assim)
+        run: |
+          if [ -f gtasa-editor.zip ]; then unzip -q -o gtasa-editor.zip; fi
+          PROJ=$(dirname "$(find . -name settings.gradle.kts -not -path './.git/*' | head -1)")
+          echo "PROJ=$PROJ" >> "$GITHUB_ENV"
+          echo "Projeto em: $PROJ"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Instalar NDK, CMake e plataforma
+        run: sdkmanager "ndk;26.1.10909125" "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Testes do nucleo C++
+        run: sh "$PROJ/run_tests.sh"
+      - name: Compilar APK (debug, arm64)
+        working-directory: ${{ env.PROJ }}
+        run: gradle --no-daemon assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gtasa-editor-apk
+          path: ${{ env.PROJ }}/app/build/outputs/apk/debug/*.apk
+      - name: Publicar APK na aba Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: APK mais recente
+          prerelease: true
+          files: ${{ env.PROJ }}/app/build/outputs/apk/debug/*.apk
